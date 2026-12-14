@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import io
 from collections.abc import Callable
 from functools import partial
 from typing import Any
@@ -10,6 +9,7 @@ from typing import Any
 import mlx.core as mx
 from mflux.models.common.config.model_config import ModelConfig
 
+from media_gen.backends.image import encode
 from media_gen.custom import verify_adapter
 
 
@@ -37,16 +37,6 @@ class _Progress:
 
     def call_in_loop(self, t, seed, prompt, latents, config, time_steps) -> None:
         self.report(t + 1, config.num_inference_steps)
-
-
-def encode(image, output_format: str, compression: int | None) -> bytes:
-    buffer = io.BytesIO()
-    if output_format == "png":
-        image.save(buffer, format="PNG")
-    else:
-        quality = 90 if compression is None else compression
-        image.convert("RGB").save(buffer, format=output_format.upper(), quality=quality)
-    return buffer.getvalue()
 
 
 class MfluxBackend:

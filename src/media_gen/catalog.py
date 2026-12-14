@@ -125,7 +125,7 @@ QWEN_LORA = AdapterFormat(
 class MediaModel:
     id: str
     kind: Literal["image", "video"]
-    backend: Literal["mflux", "ltx", "wan"]
+    backend: Literal["mflux", "ideogram", "ltx", "wan"]
     display_name: str
     license: str
     # Pinned repositories, in the order the backend expects them.
@@ -192,6 +192,18 @@ MODELS: dict[str, MediaModel] = {
             max_pixels=1664 * 1664,
             default_steps=40,
             adapters=QWEN_LORA,
+        ),
+        MediaModel(
+            id="ideogram-4.6-dev",
+            kind="image",
+            backend="ideogram",
+            display_name="Ideogram 4.6 Dev (BF16)",
+            license="ideogram-4.6-non-commercial",
+            manifests=("ideogram-4.6-dev",),
+            # Provisional: BF16 weights, load-time copies and MPS attention at the shared 4 MP cap.
+            memory_gib=96,
+            default_steps=12,
+            max_references=3,
         ),
         MediaModel(
             id="wan2.2-i2v-a14b",

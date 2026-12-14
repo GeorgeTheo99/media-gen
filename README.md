@@ -9,10 +9,11 @@ runs on its own too.
 |---|---|---|---|---|
 | `flux3-image-klein` | image | 20 GB | 28 GiB | ~31 s at 1024² (16 steps), ~3 min at 2048² |
 | `qwen-image-2.1` | image (strong text rendering) | 33 GB | 74 GiB | ~3.5 min at 1328² (40 steps), ~7 min at 1664² |
+| `ideogram-4.6-dev` | image generation and editing | 35 GB | 96 GiB admission floor | ~101 s cold at 1024², ~84 s for a warm edit |
 | `ltx-2.5` | video with synchronized audio | 45 GB | 40 GiB | ~3 min for 5 s at 1280×704, ~13 min for 15 s |
 | `wan2.2-i2v-a14b` | image-to-video, silent | 43 GB | 128 GiB admission floor | ~5 min 16 s for 1 s at 512×288 (40 steps); larger clips not benchmarked |
 
-Engines: [mflux](https://github.com/filipstrand/mflux) 0.24 for images and
+Engines: [mflux](https://github.com/filipstrand/mflux) 0.24 for FLUX and Qwen and
 [ltx-2-mlx](https://github.com/dgrauet/ltx-2-mlx) 0.18 (the distilled two-stage
 pipeline, 8-bit pack) for LTX-2.5, both pinned. Each model is a set of Hugging
 Face repositories pinned at a commit with every file's size and hash
@@ -21,7 +22,7 @@ pinned by Git commit (the PyPI name belongs to another project), with the
 [Anes1032 Q8 conversion](https://huggingface.co/Anes1032/Wan2.2-I2V-A14B-mlx-q8)
 of the official Apache-2.0 model and a separately pinned UMT5 tokenizer.
 
-FLUX 3 Image Klein and the LTX-2.5 pack are gated: accept their terms on
+FLUX 3 Image Klein, Ideogram 4.6 Dev and the LTX-2.5 pack are gated: accept their terms on
 Hugging Face while signed in, then sign in on the Mac (`hf auth login`, or set
 `HF_TOKEN`); `pull` reads that token.
 
@@ -44,16 +45,33 @@ curl -s localhost:9112/v1/videos -H 'content-type: application/json' \
 # poll GET /v1/videos/{id} until "completed", then GET /v1/videos/{id}/content
 ```
 
+## Ideogram 4.6 Dev
+
+After accepting the [weights license](https://huggingface.co/ideogram-ai/Ideogram-4.6-dev)
+and signing in as above, run `uv run --extra engines media-gen pull ideogram-4.6-dev`.
+Use `ideogram-4.6-dev` on either image endpoint. This checkout uses the pinned
+[official pipeline](https://github.com/ideogram-oss/ideogram4.6) on PyTorch MPS
+(BF16). It runs the prompt as written, without the optional Magic Prompt adapter,
+hosted prompt expansion or third-party moderation. No Ideogram API key is needed.
+
+- Generation defaults to 1024×1024 and 12 steps. The sampler does not accept `guidance`.
+- Output and references must be at least 256 px per side with an aspect ratio up to
+  6:1. Ideogram checks references after rounding each side down to a multiple of 32.
+  For a same-size edit, the pipeline restores unchanged pixels from the first reference.
+- On an M3 Ultra, one 1024² generation and a subsequent one-reference edit peaked
+  at 57 GiB worker RSS. The 96 GiB admission floor leaves room for larger requests;
+  it is not a measured maximum. The default memory reserve is additional.
+
 ## Edits from reference images
 
-FLUX 3 Image Klein also makes an image from a prompt and one to three reference
-images, with the same weights (`POST /v1/images/edits`, OpenAI-shaped multipart):
+FLUX 3 Image Klein and Ideogram 4.6 Dev can each make an image from a prompt and
+one to three reference images, with the same weights (`POST /v1/images/edits`, OpenAI-shaped multipart):
 an edit of one image ("make it snow; keep the bicycle"), or a composition of
 several ("the dog from the first image on the beach from the second"). Each
 reference is scaled to at most 1 MP, and the output and references together
-stay within the model's 2048×2048 pixels, since every reference adds its tokens
+stay within 2048×2048 pixels, since every reference adds its tokens
 (and memory) to the output's. `size` defaults to the first reference's shape.
-Measured at 1344×768: one reference about 80 s and 21 GiB peak, three about
+Measured with FLUX at 1344×768: one reference about 80 s and 21 GiB peak, three about
 3 minutes. Other image models refuse references.
 
 ```bash
@@ -130,7 +148,7 @@ that base model. The adapter's license and the base model's both apply.
   ignored; anything else unknown is a 400.
 - `POST /v1/images/edits` (multipart): the same fields, as form values, plus 1 to
   the model's limit of `image` (or `image[]`) files, each up to 20 MiB. FLUX 3
-  Image Klein only, up to three. Returns what generations returns.
+  Image Klein and Ideogram 4.6 Dev take up to three. Returns what generations returns.
 - `POST /v1/videos` (JSON, or multipart with an `input_reference` image for
   image-to-video): `model`, `prompt`, `seconds`, `size`, `seed`. LTX accepts 1–15 seconds,
   sizes snapped to multiples of 64 (so `1280x720` becomes `1280x704`), up to 1280×768 pixels.
@@ -145,7 +163,7 @@ cannot fit in memory 503 `insufficient_memory`, both with `Retry-After`.
 ## How it runs
 
 One job runs at a time, in a spawned worker process holding one model. The
-HTTP server never imports MLX, so unloading or switching a model frees all of
+HTTP server never imports MLX or PyTorch, so unloading or switching a model frees all of
 its memory, a cancelled job stops at once, and a crash (or the kernel's memory
 killer) fails only that job. An idle model unloads after
 `MEDIA_GEN_IDLE_UNLOAD_SECONDS` (600). Video jobs are stored in SQLite and
@@ -177,6 +195,11 @@ uv run pytest -q
 uv run ruff check src tests scripts
 ```
 
+The engine lock uses the existing `opencv-python` for Ideogram's `cv2` calls.
+`uv pip check` reports the excluded `opencv-python-headless` requirement; installing
+both wheels would overwrite the same module. A downstream uv project must repeat
+this exclusion and the engine Git sources from `pyproject.toml` at its root.
+
 Pin a new model with `scripts/pin_manifest.py REPO --revision COMMIT --include PATTERN ... --out src/media_gen/manifests/NAME.json`.
 
 ## Licenses
@@ -188,6 +211,8 @@ model's own license:
   (non-commercial use; commercial use of outputs for qualifying users under US$5M revenue).
 - Qwen-Image 2.1: [Qwen Research License](https://huggingface.co/Qwen/Qwen-Image-2.1) (non-commercial,
   research and evaluation).
+- Ideogram 4.6 Dev: [Ideogram 4.6 Non-Commercial](https://github.com/ideogram-oss/ideogram4.6/blob/8d4685de27e2ba222dee8c757842c923f4cbb67d/model_licenses/LICENSE-IDEOGRAM-4-6-NON-COMMERCIAL).
+  Limited commercial use below US$1M annual revenue, not commercial model hosting.
 - Wan 2.2 I2V-A14B: Apache-2.0 (base model and Q8 conversion).
 - LTX-2.5: [LTX-2 Community License](https://huggingface.co/dgrauet/ltx-2.5-mlx-q8) (free for entities
   under US$10M revenue), including its bundled Gemma text encoder.

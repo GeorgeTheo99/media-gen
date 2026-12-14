@@ -32,6 +32,7 @@ log = logging.getLogger(__name__)
 
 BACKENDS = {
     "mflux": "media_gen.backends.mflux_backend:MfluxBackend",
+    "ideogram": "media_gen.backends.ideogram_backend:IdeogramBackend",
     "ltx": "media_gen.backends.ltx_backend:LtxBackend",
     "wan": "media_gen.backends.wan_backend:WanBackend",
     "fake": "media_gen.backends.fake:FakeBackend",

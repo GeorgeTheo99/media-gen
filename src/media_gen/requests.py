@@ -87,7 +87,17 @@ def _size(body: dict[str, Any], model: MediaModel, *, snap: bool = False) -> tup
         raise invalid(
             f"{model.id} supports sizes from 256 px per side up to {model.max_pixels:,} pixels", "size"
         )
+    if model.backend == "ideogram":
+        check_ideogram_size(width, height, "size")
     return width, height
+
+
+def check_ideogram_size(width: int, height: int, param: str) -> None:
+    # Upstream checks each reference after flooring both sides to its 32 px token grid.
+    if param == "image":
+        width, height = width // 32 * 32, height // 32 * 32
+    if min(width, height) < 256 or max(width, height) > 6 * min(width, height):
+        raise invalid("Ideogram needs sides of at least 256 px and an aspect ratio up to 6:1", param)
 
 
 def _reject_unknown(body: dict[str, Any], allowed: set[str]) -> None:
@@ -114,6 +124,8 @@ def image_params(body: dict[str, Any], model: MediaModel) -> dict[str, Any]:
     if compression is not None and output_format == "png":
         raise invalid("`output_compression` applies to jpeg and webp only", "output_compression")
     guidance = body.get("guidance")
+    if guidance is not None and model.backend == "ideogram":
+        raise invalid("Ideogram 4.6 Dev does not support `guidance`", "guidance")
     if guidance is not None and (
         isinstance(guidance, bool) or not isinstance(guidance, int | float) or not 0 <= guidance <= 20
     ):

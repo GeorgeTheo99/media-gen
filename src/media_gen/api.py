@@ -25,7 +25,7 @@ from media_gen.catalog import MODELS, MediaModel
 from media_gen.custom import ProfileStore
 from media_gen.errors import MediaError, invalid
 from media_gen.memory import MemoryGuard
-from media_gen.requests import image_params, resolve_model, video_params
+from media_gen.requests import check_ideogram_size, image_params, resolve_model, video_params
 from media_gen.scheduler import Job, Scheduler, ShuttingDown
 from media_gen.settings import Settings
 from media_gen.store import VideoRecord, VideoStore
@@ -342,6 +342,9 @@ def create_app(
         if len(images) > model.max_references:
             raise invalid(f"{model.id} takes at most {model.max_references} reference images", "image")
         references = [await asyncio.to_thread(_edit_reference, data) for data in images]
+        if model.backend == "ideogram":
+            for reference in references:
+                check_ideogram_size(reference.width, reference.height, "image")
         if body.get("size", "auto") == "auto":
             # The first reference's shape, in the model's size steps.
             first, step = references[0], model.size_multiple

@@ -1,6 +1,6 @@
 [project]
 name = "media-gen"
-version = "0.7.0"
+version = "0.8.0"
 description = "Local image and video generation service for Apple Silicon, with OpenAI-compatible endpoints"
 readme = "README.md"
 license = "Apache-2.0"
@@ -15,10 +15,12 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-# The generation engines. Pinned exactly: both change quickly and the curated
+# The generation engines. Pinned exactly: they change quickly and the curated
 # manifests are tested against these versions.
 engines = [
     "mflux==0.24.0",
+    "ideogram-4-6",
+    "torchvision==0.29.2",
     "ltx-core-mlx==0.18.0",
     "ltx-pipelines-mlx==0.18.0",
     "mlx-video",
@@ -36,7 +38,12 @@ build-backend = "hatchling.build"
 [tool.hatch.build.targets.wheel]
 packages = ["src/media_gen"]
 
+[tool.uv]
+# mflux and MLX-Video already install cv2; the headless wheel overwrites the same files.
+exclude-dependencies = ["opencv-python-headless"]
+
 [tool.uv.sources]
+ideogram-4-6 = { git = "https://github.com/ideogram-oss/ideogram4.6", rev = "8d4685de27e2ba222dee8c757842c923f4cbb67d" }
 # The PyPI mlx-video name is a different project; always use this exact source.
 mlx-video = { git = "https://github.com/Blaizzy/mlx-video", rev = "87db56a51758fefb748a359b90a5283bb8ba4837" }
 # ltx-2-mlx v0.18.0 is not on PyPI: pinned by commit, since a tag can move.
